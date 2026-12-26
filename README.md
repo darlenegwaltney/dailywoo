@@ -1,4 +1,4 @@
-# Tarot card table
+# Daily Woo
 
 A tarot reading app for phone, tablet and computer. It is a plain website with nothing to install or build.
 
@@ -19,7 +19,7 @@ Open `index.html` in a browser.
 
 1. On GitHub, create a new repository. Choose **Public**, because Pages needs that on a free account, and don't add a README.
 2. On the new repository's page, select **uploading an existing file**.
-3. Unzip the download, open the `tarot-card-table` folder, select everything inside it, including the `cards` folder, and drag it all onto the page. `index.html` must sit at the top level of the repository.
+3. Unzip the download, open the `daily-woo` folder, select everything inside it, including the `cards` folder, and drag it all onto the page. `index.html` must sit at the top level of the repository.
 4. When the files have finished loading, select **Commit changes**.
 5. Open **Settings**, then **Pages**. Under **Build and deployment**, set **Source** to **Deploy from a branch**, pick **main** and **/ (root)**, then select **Save**.
 6. Wait a few minutes and refresh. The Pages screen shows the address, usually `https://YOUR-NAME.github.io/YOUR-REPOSITORY/`.
