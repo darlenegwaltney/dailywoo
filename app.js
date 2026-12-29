@@ -238,9 +238,77 @@ function lists() {
   if ($('#liblist')) $('#liblist').innerHTML = (f ? [...CARDS, ...ORACLE].filter(c => c.oracle ? hit(c.name, c.line) : hit(c.name, c.up.keys, c.rev.keys)) : S.suit === 'oracle' ? ORACLE : CARDS.filter(c => c.suit === S.suit)).map(c => `<button data-look="${c.id}">${pic(c)}${c.name}</button>`).join('') || '<p>No card matches that.</p>';
 }
 
+// ---------- lotus grid. Wide screens with a mouse show all nine blocks; phones and tablets show one block and a map of the rest.
+const blockName = b => b === 4 ? 'Theme and goals' : S.lotus.goals[petal(b)].trim() || `Goal ${petal(b) + 1}`;
+const mapLabel = b => `<span>${esc(blockName(b))}</span>${b === 4 ? '' : `<small>${lotusCount(S.lotus, petal(b))} of 8</small>`}`;
+function lotus() {
+  const L = S.lotus, v = snarky();
+  $('#view').innerHTML = `<section class="wrap lotus"><div class="ltop"><div><h2>Lotus grid</h2><p>${v ? 'Put the big dream in the middle and eight goals around it. Stuck? <b>Suggest goals</b> has opinions. Then give each goal eight ideas, so it has no excuse.' : 'Put your general theme in the middle and eight supporting goals around it. Type your own or use <b>Suggest goals</b>. Then add up to eight ideas for reaching each one.'}</p></div>
+    <div class="row"><button class="btn" id="l-ideas">Suggest goals</button><button class="plain" id="l-print">Print</button><button class="plain" id="l-save">Save</button><button class="plain" id="l-share">Share</button><button class="plain" id="l-new">Start new</button></div></div>
+  <div class="lwork"><div><h3 id="l-name" tabindex="-1">${esc(blockName(L.at))}</h3><div class="lgrid">${many(9, b => `<div class="lblock" role="group" data-block="${b}" ${b === L.at ? 'data-on' : ''}>${many(9, c => { const k = lotusKey(b, c); return `<label class="lc ${k[0]}" ${k === 't' ? '' : `style="--h:${lotusHue(k)}"`}><textarea id="lc-${b}-${c}" data-lk="${k}" rows="1" maxlength="80" ${lotusGet(L, k).length > 40 ? 'data-long' : ''} enterkeyhint="next" aria-label="${esc(lotusName(L, k))}" placeholder="${k === 't' ? 'General theme' : k[0] === 'g' ? lotusName(L, k) : ''}">${esc(lotusGet(L, k))}</textarea></label>`; })}</div>`)}</div></div>
+    <div class="lside"><h3>${v ? 'Now do the actual thinking' : 'Open a goal to add ideas'}</h3><div class="lmap">${many(9, b => `<button data-lb="${b}" aria-pressed="${b === L.at}" ${b === 4 ? '' : `style="--h:${LOTUS_HUES[petal(b)]}"`}>${mapLabel(b)}</button>`)}</div></div></div></section>`;
+}
+function toBlock(b) { S.lotus.at = b; keep(); document.querySelectorAll('.lblock').forEach(x => x.toggleAttribute('data-on', +x.dataset.block === b)); document.querySelectorAll('[data-lb]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.lb === b)); const h = $('#l-name'); h.textContent = blockName(b); if (h.getBoundingClientRect().top < 60) h.scrollIntoView({ block: 'start' }); h.focus({ preventScroll: true }); }
+function typed(t) { // a goal appears in two places, so keep both the same
+  const L = S.lotus, k = t.dataset.lk, clean = t.value.replace(/\s*\n\s*/g, ' '); if (clean !== t.value) t.value = clean; lotusSet(L, k, clean); keep();
+  document.querySelectorAll(`[data-lk="${k}"]`).forEach(x => { x.toggleAttribute('data-long', clean.length > 40); if (x !== t) x.value = clean; }); if (k === 't') return;
+  const g = k[0] === 'g' ? +k.slice(1) : Math.floor(+k.slice(1) / 8), b = g < 4 ? g : g + 1; $(`[data-lb="${b}"]`).innerHTML = mapLabel(b); $('#l-name').textContent = blockName(L.at);
+  if (k[0] === 'g') for (let i = g * 8; i < g * 8 + 8; i++) $(`[data-lk="i${i}"]`).setAttribute('aria-label', lotusName(L, 'i' + i));
+}
+const swapLotus = (next, msg) => { const old = S.lotus; S.lotus = next; keep(); if (view === 'lotus') lotus(); else location.hash = 'lotus'; lotusEmpty(old) ? msg && toast(msg) : toast(msg || 'Started a new grid.', 'Undo', () => { S.lotus = old; keep(); if (view === 'lotus') lotus(); }); };
+// Recommended goals. The built-in ones match words in the theme; in the Claude app, Claude can also write some for the exact theme.
+let G = null, tell = null; // G: what the open goals window shows. tell: Claude, where it is available
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const slotOf = text => S.lotus.goals.findIndex(g => g.trim() && same(g, text)), goalsSet = () => S.lotus.goals.filter(g => g.trim()).length;
+function suggesting() {
+  G = { topics: topicsFor(S.lotus.theme), picked: false, extra: [], mine: S.lotus.goals.map(g => g.trim()).filter(Boolean), busy: null };
+  show(`<div class="bar"><b>Goals for your theme</b><button class="plain" data-close>Done</button></div><div class="sug"><label class="fld"><b>General theme</b><input type="text" id="s-theme" maxlength="80" value="${esc(S.lotus.theme)}" placeholder="${snarky() ? 'Finally get it together' : 'For example, a calmer year'}"></label>
+    <div id="s-pick"></div><form id="s-form"><label class="fld" for="s-own"><b>Add your own</b></label><div class="own"><input type="text" id="s-own" maxlength="80" placeholder="${snarky() ? 'Go on, surprise me' : 'Type a goal'}" enterkeyhint="done"><button class="btn" id="s-add">Add</button></div></form>
+    <p class="kw" id="s-count" role="status"></p><div id="s-list" class="sugs"></div><div class="row" id="s-foot"></div></div>`);
+  suggest();
+}
+function suggest() {
+  if (!$('#s-list')) return; const theme = S.lotus.theme.trim(), tops = G.topics.length ? G.topics : [TOPICS[0]], n = goalsSet(), rec = goalsFrom(tops, S.voice), seen = [...G.mine, ...G.extra];
+  const all = [...G.mine.map(t => [t, '']), ...G.extra.filter(t => !G.mine.some(m => same(m, t))).map(t => [t, 'From Claude']), ...rec.filter(t => !seen.some(m => same(m, t))).map(t => [t, ''])];
+  $('#s-pick').innerHTML = `<p>${!theme ? 'Type a theme above, or choose a topic.' : G.topics.length ? G.picked ? 'Showing the topic you chose.' : `Matched to your theme: ${G.topics.map(t => t.name.toLowerCase()).join(', ')}.` : 'No topic matches those words, so these are all-purpose goals. You can also choose a topic.'}</p><div class="scroll chips">${TOPICS.map(t => `<button data-topic="${t.id}" aria-pressed="${tops.includes(t)}">${t.name}</button>`).join('')}</div>`;
+  $('#s-count').textContent = n === 8 ? 'All eight goals are filled. Tap one to take it out.' : `${n} of 8 goals filled. Tap a goal to add it or take it out.`;
+  $('#s-list').innerHTML = all.map(([t, by]) => { const on = slotOf(t) >= 0; return `<button data-goal="${esc(t)}" aria-pressed="${on}" ${!on && n === 8 ? 'disabled' : ''}><span>${on ? '✓' : '+'}</span><span>${esc(t)}${by ? `<small>${by}</small>` : ''}</span></button>`; }).join('');
+  $('#s-foot').innerHTML = `<button class="btn" id="s-fill" ${n === 8 ? 'disabled' : ''}>${n ? 'Fill the empty spots' : 'Use the first eight'}</button>${tell ? G.busy ? `<span class="busy" role="status">${ico('lotus')}${snarky() ? 'Consulting the management…' : 'Claude is thinking…'}</span><button class="plain" id="s-stop">Stop</button>` : `<button class="plain" id="s-ask" ${theme ? '' : 'disabled'}>Ask Claude for more</button>` : ''}${G.err ? `<p class="kw" role="alert">${G.err}</p>` : ''}`;
+}
+function addGoal(text) { // the first empty spot, choosing one with no ideas under it if there is one
+  const L = S.lotus, free = L.goals.map((g, i) => g.trim() ? -1 : i).filter(i => i >= 0); if (!free.length) return false;
+  L.goals[free.find(i => !lotusCount(L, i)) ?? free[0]] = text; return true;
+}
+const again = pick => { keep(); lotus(); const top = $('#s-pick .chips')?.scrollLeft; suggest(); if (top) $('#s-pick .chips').scrollLeft = top; if (pick) $(pick)?.focus({ preventScroll: true }); };
+function flipGoal(text) {
+  const i = slotOf(text), L = S.lotus; if (i < 0) addGoal(text); else if (lotusCount(L, i)) return toastIn('That goal already has ideas under it. You can change it in the grid.'); else L.goals[i] = '';
+  again(`[data-goal="${CSS.escape(text)}"]`);
+}
+async function askGoals() {
+  const theme = S.lotus.theme.trim(), me = G; if (!tell || !theme || G.busy) return; const ctl = G.busy = new AbortController(); G.err = ''; suggest();
+  try { const got = cleanGoals(await tell.json(goalPrompt(theme, [...S.lotus.goals.filter(g => g.trim()), ...G.extra], S.voice), { signal: ctl.signal })); if (got.length) me.extra = [...got, ...me.extra]; else me.err = 'Claude’s answer didn’t come through. Try again.'; }
+  catch (x) { if (/^(not_granted|sampling_disabled|not_declared|capability_)/.test(x?.code)) { tell = null; me.err = 'Claude isn’t available here, but you can still use the goals above.'; } else if (x?.code !== 'cancelled') me.err = GOAL_ERR[x?.code] || 'Claude’s answer didn’t come through. Try again.'; }
+  me.busy = null; if (me === G) suggest();
+}
+
+let sheet = null; // the page being printed
+const deckFont = () => `'${DECKS[S.deck].font}',serif`;
+async function printing() {
+  const can = ALONE || dl;
+  show(`<div class="bar"><b>Print the grid</b><button class="plain" data-close>Close</button></div><div class="two"><div id="sheetbox"><p>Making the page…</p></div><div class="ctl" style="margin-top:14px"><p>It fits on one letter-size page.${ALONE ? '' : can ? ' Save the PDF, then open it and print.' : ' Saving files isn’t available in this view, so press and hold the picture, or right-click it, to save and print it.'}</p>
+    <label class="chk"><input type="checkbox" id="l-blank" ${lotusEmpty(S.lotus) ? 'checked' : ''}>Blank, to fill in by hand</label><label class="chk"><input type="checkbox" id="l-color" checked>Color</label>
+    <div class="row">${ALONE ? '<button class="btn" id="l-go">Print</button>' : ''}${can ? `<button class="${ALONE ? 'plain' : 'btn'}" id="l-pdf">Save PDF</button>` : ''}</div></div></div>`);
+  await sheetNow();
+}
+async function sheetNow() {
+  const me = sheet = {}, cv = await lotusPage($('#l-blank').checked ? newLotus() : S.lotus, { color: $('#l-color').checked, font: deckFont() }); if (me !== sheet || !$('#sheetbox')) return;
+  me.cv = cv; $('#sheetbox').innerHTML = '<img id="shot" alt="Preview of the printed page">'; $('#shot').src = cv.toDataURL('image/jpeg', .92);
+}
+async function printSheet() { $('#sheet')?.remove(); const im = await load(sheet.cv.toDataURL('image/png')); im.id = 'sheet'; im.alt = ''; document.body.append(im); addEventListener('afterprint', () => im.remove(), { once: true }); print(); }
+
 // ---------- saving. In the published app each person has a private list in the app's database; otherwise the list stays on this device.
 const newId = () => Date.now().toString(36) + rand(1e6).toString(36);
-const titleOf = x => x.kind === 'palm' ? 'Palm reading' : x.kind === 'horoscope' ? `${SIGNS.find(s => s.id === x.sign).name} horoscope` : spreadFor(x).name;
+const titleOf = x => x.kind === 'lotus' ? x.lotus.theme.trim() || 'Lotus grid' : x.kind === 'palm' ? 'Palm reading' : x.kind === 'horoscope' ? `${SIGNS.find(s => s.id === x.sign).name} horoscope` : spreadFor(x).name;
 const when = x => new Date(x.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 async function put(x) {
   saved = [x, ...saved.filter(y => y.id !== x.id)].sort((a, b) => b.at - a.at);
@@ -260,11 +328,12 @@ async function connect() {
 }
 const pack = r => ({ ...r, cards: r.cards.map(c => ({ id: c.id, rev: c.rev, up: true })) });
 function shelf() {
-  $('#view').innerHTML = `<section class="read" style="min-height:70vh"><div class="wrap"><h2>Saved readings</h2><p style="margin-top:8px">${store ? 'Only you can see these. They follow you to any device where you open this app signed in.' : ALONE ? 'These are kept in this browser, on this device only. Clearing your browser data removes them.' : 'These are kept on this device.'}</p>
-  ${saved.length ? `<div class="grid">${saved.map(x => `<div class="tile"><h3 style="margin-top:0">${esc(titleOf(x))}</h3><p>${when(x)}${x.q ? `<br><em>${esc(x.q)}</em>` : ''}</p>${!x.cards ? '' : `<div class="thumbs" style="margin:0 0 12px">${x.cards.slice(0, 5).map(c => `<span style="width:40px">${pic(find(c.id), c.rev)}</span>`).join('')}${x.cards.length > 5 ? `<b style="align-self:center">+${x.cards.length - 5}</b>` : ''}</div>`}
-    <textarea id="note-${esc(x.id)}" data-note="${esc(x.id)}" rows="2" maxlength="2000" placeholder="${snarky() ? 'So, was it right?' : 'Add a note'}" aria-label="Note">${esc(x.note || '')}</textarea><div class="row" style="margin-top:10px"><button class="btn" data-openr="${esc(x.id)}">Open</button><button class="plain" data-sharer="${esc(x.id)}">Share</button><button class="plain" data-del="${esc(x.id)}">Delete</button></div></div>`).join('')}</div>`
-    : `<p>Nothing here yet. Turn over a spread or open your horoscope, then choose Save.</p><a class="btn" href="#tarot" style="text-decoration:none">Pull some cards</a>`}</div></section>`;
+  $('#view').innerHTML = `<section class="read" style="min-height:70vh"><div class="wrap"><h2>Saved</h2><p style="margin-top:8px">${store ? 'Only you can see these. They follow you to any device where you open this app signed in.' : ALONE ? 'These are kept in this browser, on this device only. Clearing your browser data removes them.' : 'These are kept on this device.'}</p>
+  ${saved.length ? `<div class="grid">${saved.map(x => `<div class="tile"><h3 style="margin-top:0">${esc(titleOf(x))}</h3><p>${when(x)}${x.q ? `<br><em>${esc(x.q)}</em>` : ''}</p>${x.kind === 'lotus' ? `<p>Lotus grid${x.lotus.goals.some(g => g.trim()) ? ': ' + esc(x.lotus.goals.map(g => g.trim()).filter(Boolean).join(', ')) : ''}</p>` : ''}${!x.cards ? '' : `<div class="thumbs" style="margin:0 0 12px">${x.cards.slice(0, 5).map(c => `<span style="width:40px">${pic(find(c.id), c.rev)}</span>`).join('')}${x.cards.length > 5 ? `<b style="align-self:center">+${x.cards.length - 5}</b>` : ''}</div>`}
+    <textarea id="note-${esc(x.id)}" data-note="${esc(x.id)}" rows="2" maxlength="2000" placeholder="${snarky() ? x.kind === 'lotus' ? 'So, how is that going?' : 'So, was it right?' : 'Add a note'}" aria-label="Note">${esc(x.note || '')}</textarea><div class="row" style="margin-top:10px"><button class="btn" data-openr="${esc(x.id)}">Open</button><button class="plain" data-sharer="${esc(x.id)}">Share</button><button class="plain" data-del="${esc(x.id)}">Delete</button></div></div>`).join('')}</div>`
+    : `<p>Nothing here yet. Turn over a spread, open your horoscope or fill in a Lotus grid, then choose Save.</p><a class="btn" href="#tarot" style="text-decoration:none">Pull some cards</a>`}</div></section>`;
 }
+dlg.addEventListener('close', () => { G?.busy?.abort(); G = null; });
 let tt; function toast(msg, act, fn) { const t = $('#toast'); t.textContent = msg; if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { t.textContent = ''; fn(); }; t.append(b); } clearTimeout(tt); tt = setTimeout(() => t.textContent = '', act ? 7000 : 3200); }
 
 // ---------- sharing
@@ -272,6 +341,7 @@ let shared = null, dl = ALONE ? { save: async ({ filename, data }) => { const a 
 function words(x, withQ) {
   if (x.kind === 'horoscope') { const [y, m, d] = x.date.split('-').map(Number), i = SIGNS.findIndex(s => s.id === x.sign), dt = new Date(y, m - 1, d), h = horoscope(i, dt), v = snarky() ? 'snark' : 'std';
     return { title: `${SIGNS[i].name}, ${longDate(dt)}`, head: `${h.phase.name} in ${SIGNS[h.sky.moonSign].name}`, body: [h.house[v], `Love: ${h.love[v]}`, `Work and money: ${h.work[v]}`, `Looking after yourself: ${h.self[v]}`, `Card for the day: ${h.card.name}.`], cards: [{ id: h.card.id, rev: false, label: 'Card for the day' }] }; }
+  if (x.kind === 'lotus') return { title: x.lotus.theme.trim() || 'Lotus grid', head: '', body: lotusLines(x.lotus), cards: [] };
   if (x.kind === 'palm') { const a = x.palm, o = a.overall[S.voice]; return { title: 'Palm reading', head: o.title, body: [o.text, a.shape[S.voice], ...a.lines.map(l => `${PALM_LINES.find(k => k.id === l.id).name}: ${l[S.voice]}`), a.question].filter(Boolean), cards: [] }; }
   const c = compose(x, S.voice), sp = spreadFor(x), fill = l => l.replace(/\{(\d+)\}/g, (_, i) => find(x.cards[i].id).name);
   return { title: sp.name, q: withQ ? x.q : '', head: c.head, body: [...(c.notes.length ? [c.notes.join(' ')] : []), ...c.lines.map(fill), `${c.close.label}: ${c.close.text}`], cards: x.cards.map((k, i) => ({ ...k, label: sp.pos[i].label })) };
@@ -300,21 +370,21 @@ async function picture(w) {
 }
 async function share(x) {
   shared = { x, cv: null };
-  show(`<div class="bar"><b>Share this reading</b><button class="plain" data-close>Close</button></div><div class="two"><div id="shotbox"><p>Making the picture…</p></div><div class="ctl" style="margin-top:14px">
+  show(`<div class="bar"><b>Share this ${x.kind === 'lotus' ? 'grid' : 'reading'}</b><button class="plain" data-close>Close</button></div><div class="two"><div id="shotbox"><p>Making the picture…</p></div><div class="ctl" style="margin-top:14px">
     <p>Send it as a picture or as text. On a phone or tablet you can press and hold the picture to share it.</p>${x.q ? '<label class="chk"><input type="checkbox" id="withq" checked>Include my question</label>' : ''}
     <div class="row"><button class="btn" id="copy">Copy as text</button>${dl ? '<button class="plain" id="png">Save picture</button>' : ''}</div></div></div>`);
   await shot();
 }
 async function shot() {
   const me = shared, w = words(me.x, $('#withq')?.checked ?? true);
-  try { const cv = await picture(w); if (me !== shared || !$('#shotbox')) return; me.cv = cv; $('#shotbox').innerHTML = '<img id="shot" alt="Picture of your reading">'; $('#shot').src = cv.toDataURL('image/jpeg', .9); }
+  try { const cv = await (me.x.kind === 'lotus' ? lotusPage(me.x.lotus, { font: deckFont() }) : picture(w)); if (me !== shared || !$('#shotbox')) return; me.cv = cv; $('#shotbox').innerHTML = `<img id="shot" alt="Picture of your ${me.x.kind === 'lotus' ? 'grid' : 'reading'}">`; $('#shot').src = cv.toDataURL('image/jpeg', .9); }
   catch { if ($('#shotbox')) $('#shotbox').innerHTML = '<p>The picture could not be made. You can still copy the text.</p>'; }
 }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toastIn('Copied. Paste it wherever you like.'); }
   catch { const t = document.createElement('textarea'); t.value = text; t.rows = 8; t.setAttribute('aria-label', 'Reading as text'); $('#dlg .ctl').append(t); t.select(); toastIn('Select the text below to copy it.'); }
 }
-function toastIn(m) { let p = $('#said'); if (!p) { p = document.createElement('p'); p.id = 'said'; p.className = 'kw'; p.setAttribute('role', 'status'); $('#dlg .ctl').append(p); } p.textContent = m; }
+function toastIn(m) { let p = $('#said'); if (!p) { p = document.createElement('p'); p.id = 'said'; p.className = 'kw'; p.setAttribute('role', 'status'); $('#dlg .ctl, #s-foot').append(p); } p.textContent = m; }
 
 // ---------- artwork picker
 function artwork() {
@@ -322,7 +392,7 @@ function artwork() {
 }
 
 // ---------- views and events
-const VIEWS = { tarot: () => bench('tarot'), oracle: () => bench('oracle'), horoscope: stars, palm, learn, saved: shelf };
+const VIEWS = { tarot: () => bench('tarot'), oracle: () => bench('oracle'), horoscope: stars, palm, lotus, learn, saved: shelf };
 function draw() {
   document.documentElement.dataset.deck = S.deck;
   document.querySelectorAll('[data-voice]').forEach(b => b.setAttribute('aria-pressed', b.dataset.voice === S.voice));
@@ -378,11 +448,25 @@ document.addEventListener('click', async e => {
   else if (d.sharer) share(saved.find(x => x.id === d.sharer));
   else if (d.openr) openSaved(saved.find(x => x.id === d.openr));
   else if (d.del) { const x = saved.find(y => y.id === d.del); await drop(x.id); shelf(); toast('Deleted.', 'Undo', async () => { await put(x); if (view === 'saved') shelf(); }); }
+  else if (d.lb) toBlock(+d.lb);
+  else if (b.id === 'l-ideas') suggesting();
+  else if (d.topic) { const t = TOPICS.find(x => x.id === d.topic); G.topics = [t]; G.picked = true; again(`[data-topic="${t.id}"]`); }
+  else if (d.goal) flipGoal(d.goal);
+  else if (b.id === 's-fill') { for (const x of document.querySelectorAll('#s-list [aria-pressed=false]')) if (!addGoal(x.dataset.goal)) break; again('#s-list button'); }
+  else if (b.id === 's-ask') askGoals();
+  else if (b.id === 's-stop') G.busy?.abort();
+  else if (b.id === 'l-print') printing();
+  else if (b.id === 'l-go') { if (sheet?.cv) printSheet(); }
+  else if (b.id === 'l-pdf') { if (!sheet?.cv) return; try { await dl.save({ filename: 'lotus-grid.pdf', data: pagePDF(sheet.cv) }); toastIn('Your PDF is ready to print.'); } catch { toastIn('The PDF was not saved. You can press and hold the picture instead, or right-click it.'); } }
+  else if (b.id === 'l-share') { if (lotusEmpty(S.lotus)) return toast('Add a theme or a goal first.'); share({ kind: 'lotus', lotus: lotusCopy(S.lotus) }); }
+  else if (b.id === 'l-save') { const L = S.lotus; if (lotusEmpty(L)) return toast('Add a theme or a goal first.'); L.saved ||= newId(); keep(); const ok = await put({ kind: 'lotus', lotus: lotusCopy(L), id: L.saved, note: saved.find(x => x.id === L.saved)?.note || '', at: Date.now() }); toast(ok ? 'Saved.' : 'Saved on this device for now.', 'See saved', () => location.hash = 'saved'); }
+  else if (b.id === 'l-new') swapLotus(newLotus());
   else if (b.id === 'copy') copy(plainText(words(shared.x, $('#withq')?.checked ?? true)));
-  else if (b.id === 'png') { if (!shared.cv) return; shared.cv.toBlob(async blob => { try { await dl.save({ filename: 'my-reading.png', data: blob }); } catch { toastIn('The picture was not saved. You can press and hold it instead.'); } }, 'image/png'); }
+  else if (b.id === 'png') { if (!shared.cv) return; shared.cv.toBlob(async blob => { try { await dl.save({ filename: shared.x.kind === 'lotus' ? 'lotus-grid.png' : 'my-reading.png', data: blob }); } catch { toastIn('The picture was not saved. You can press and hold it instead.'); } }, 'image/png'); }
 });
 let shownReading = null;
 function openSaved(x) {
+  if (x.kind === 'lotus') return swapLotus({ ...newLotus(), ...lotusCopy(x.lotus), saved: x.id }, 'Opened your saved grid.');
   if (x.kind === 'horoscope') { const [y, m, d] = x.date.split('-').map(Number), now = new Date(); S.sign = x.sign; day = dayNumber(new Date(y, m - 1, d)) - dayNumber(now); location.hash = 'horoscope'; return; }
   if (x.kind === 'palm') return show(`<div class="bar"><b>Palm reading, ${when(x)}</b><button class="plain" data-close>Close</button></div><div>${palmHTML(x)}</div>`);
   shownReading = pack(x);
@@ -390,7 +474,9 @@ function openSaved(x) {
 }
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 'q-tarot' || t.id === 'q-oracle') { S.q[view] = t.value; keep(); if (done(S.r[view])) { status(view); } }
+  if (t.dataset.lk) typed(t);
+  else if (t.id === 's-theme') { S.lotus.theme = t.value; G.topics = topicsFor(t.value); G.picked = false; again(); }
+  else if (t.id === 'q-tarot' || t.id === 'q-oracle') { S.q[view] = t.value; keep(); if (done(S.r[view])) { status(view); } }
   else if (t.id === 'sym' || t.id === 'cardq') { find_ = t.value; lists(); }
 });
 document.addEventListener('change', e => {
@@ -398,18 +484,21 @@ document.addEventListener('change', e => {
   if (t.id === 'palm-file') pickPalm(t.files[0]);
   else if (t.id === 'revs') { S.rev = t.checked; if (S.r.tarot.cards.some(c => c.up)) { keep(); toast('This applies from your next pull.'); } else { pull('tarot'); draw(); settle(); } }
   else if (t.id === 'withq') shot();
+  else if (t.id === 'l-blank' || t.id === 'l-color') sheetNow();
   else if (t.dataset.note) { const x = saved.find(y => y.id === t.dataset.note); if (x) put({ ...x, note: t.value }).then(ok => toast(ok ? 'Note saved.' : 'Note saved on this device for now.')); }
 });
-document.addEventListener('submit', e => { if (e.target.id === 'key-form') { e.preventDefault(); if (!P.linking) linkKey(); } });
+document.addEventListener('submit', e => { if (e.target.id === 's-form') { e.preventDefault(); const f = $('#s-own'), v = f.value.replace(/\s+/g, ' ').trim(); if (!v) return f.focus(); if (slotOf(v) >= 0) return toastIn('That goal is already in your grid.'); if (!addGoal(v)) return toastIn('All eight goals are filled. Take one out first.'); G.mine = [v, ...G.mine.filter(m => !same(m, v))]; f.value = ''; again('#s-own'); return; } if (e.target.id === 'key-form') { e.preventDefault(); if (!P.linking) linkKey(); } });
+document.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing || !e.target.dataset?.lk) return; e.preventDefault(); const all = [...document.querySelectorAll('[data-lk]')].filter(x => x.offsetParent), n = all[all.indexOf(e.target) + 1]; n ? n.focus() : e.target.blur(); });
 document.addEventListener('keydown', e => { if (!dlg.open || !ctx || !/^Arrow(Left|Right)$/.test(e.key)) return; const s = dlg.querySelectorAll('[data-step]')[e.key === 'ArrowLeft' ? 0 : 1]; if (s && !s.disabled) s.click(); });
 document.querySelectorAll('#nav a').forEach(a => a.insertAdjacentHTML('afterbegin', ico(a.dataset.i)));
 addEventListener('hashchange', route);
 const ro = new ResizeObserver(() => { if (view === 'tarot' || view === 'oracle') place(); }); ro.observe($('#view'));
 let shownDate = new Date().toDateString(); document.addEventListener('visibilitychange', () => { if (!document.hidden && new Date().toDateString() !== shownDate) { shownDate = new Date().toDateString(); day = 0; if (view === 'horoscope') draw(); } });
-function start(d = {}) { if (d.S) { Object.assign(S, d.S); day = d.day || 0; } if (!DECKS[S.deck]) S.deck = 'classic'; if (S.hand?.v !== 2) S.hand = { ...newHand(), side: S.hand?.side || 'left', tone: S.hand?.tone ?? 1 }; if (!MODES[S.hand.mode]) S.hand.mode = 'draw'; route(); if (!VIEWS[location.hash.slice(1)] && location.hash) draw(); }
+function start(d = {}) { if (d.S) { Object.assign(S, d.S); day = d.day || 0; } if (!DECKS[S.deck]) S.deck = 'classic'; if (S.hand?.v !== 2) S.hand = { ...newHand(), side: S.hand?.side || 'left', tone: S.hand?.tone ?? 1 }; if (!MODES[S.hand.mode]) S.hand.mode = 'draw'; if (S.lotus?.ideas?.length !== 64) S.lotus = newLotus(); route(); if (!VIEWS[location.hash.slice(1)] && location.hash) draw(); }
 if (KEY_?.on) ask = KEY_;
 start(window.claude?.hot?.data || {});
 connect().catch(() => {}); if (!PHOTO) try { localStorage.removeItem('tarot-table-claude-key'); sessionStorage.removeItem('tarot-table-claude-key'); } catch {} // a key someone saved earlier has no use now
 if (PHOTO) (async () => { const s = await window.claude?.use?.('sample'), l = s && await s.limits(); if (l?.images) ask = s; })().catch(() => {}).finally(() => { asked = true; if (view === 'palm' && !P.busy && S.hand.mode === 'photo') palm(); });
+window.claude?.use?.('sample').then(x => { tell = x; if (G) suggest(); }).catch(() => {});
 window.claude?.use?.('downloads').then(x => dl = x).catch(() => {});
 }

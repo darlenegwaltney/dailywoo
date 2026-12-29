@@ -8,8 +8,9 @@ A tarot reading app for phone, tablet and computer. It is a plain website with n
 - Every reading in a standard or a snarky voice
 - Six artwork styles: Classic, Fantasy, Romantic, Masculine, Celestial and Dark botanical
 - A palm reading: match pictures to your hand or draw your lines, with no account needed
+- A Lotus grid for a theme, eight goals (your own or recommended ones) and eight ideas for each, which prints on one page
 - A Learn area on suits, numbers, court cards and symbols
-- Save readings in the browser, or share them as a picture or text
+- Save readings and grids in the browser, or share them as a picture or text
 
 ## Try it
 
@@ -30,7 +31,7 @@ Open the repository, select **Add file**, then **Upload files**. Drag in everyth
 
 ## Privacy
 
-Questions and saved readings stay in the visitor's own browser. The site has no accounts, tracking or server. Lettering loads from Google Fonts, so a visitor's browser contacts Google for the fonts.
+Questions, grids and saved readings stay in the visitor's own browser. The site has no accounts, tracking or server. Lettering loads from Google Fonts, so a visitor's browser contacts Google for the fonts.
 
 ## Credits
 
